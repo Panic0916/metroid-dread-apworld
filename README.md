@@ -30,6 +30,16 @@ Metroid Dread 2.1.0 runs this world on a real Switch 2 through [kaiHEN](https://
 4. Launch Dread normally (not holding R) and start a **new** save.
 5. In the Hub, set **Dread IP (Remote Lua)** to the Switch's IP address, then connect.
 
+### Through NX2 BreRun (dump, no cartridge)
+
+[NX2 BreRun](https://github.com/byizmysh/nx2-brerun) runs a Switch 1 dump in place of an installed Switch 1 game (the *donor*) through kaiHEN's LayeredFS, so the same files work with three changes:
+
+- **Donor:** Dread runs with the donor's permissions. Pick a donor that BreRun does not warn about: Dread itself uses `ldr:ro` and `bsd:u`, which the Remote Lua module also needs. The game's own installed copy always works.
+- **RomFS:** put the patched `romfs` folder in a BreRun mod set: `<game data folder>/modsets/<name>/romfs/` (**Y → LayeredFS settings → RomFS mod sets** shows the data folder), then enable the set.
+- **subsdk9:** BreRun records the prepared `exefs/` and refuses to launch if it changes, and fills unused module slots with empty `.stub` files. After BreRun has prepared Dread once, add the module with `patcher/brerun_add_module.py <prepared folder> --module exlaunch/deploy-kaihen/subsdk9`. It swaps `exefs/subsdk9.stub` for the module and rewrites BreRun's two ExeFS receipts the same way BreRun does (`--restore` undoes it). If BreRun prepares the game again, run it again.
+
+The IPS patches stay in `sdmc:/kaihen/exefs_patches/DreadRandovania`; kaiHEN applies them by build ID however Dread starts. Use BreRun's default LayeredFS launch, not *Compatibility mode*.
+
 Not available on Switch 2 yet: the OdrMap/OdrTip extras (map icons, loading-screen tips), because their source is not public. Everything else, including the Archipelago connection and item sync, works.
 
 ## Launch the client
