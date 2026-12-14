@@ -8,7 +8,7 @@
 
 The client Hub lives inside this world package (and inside the `.apworld`).
 
-**Updates:** Hub (startup check + **Check for updates** in the Log toolbar) and the Hub Setup Wizard can download a newer `metroid_bread.apworld` from [GitHub Releases](https://github.com/Dummydud3/metroid-dread-apworld/releases) when remote `world_version` is ahead of local. You are always prompted before download. Builds from *before* this feature still need one manual install of a release that includes the updater.
+**Updates:** Hub (startup check + **Check for updates** in the Log toolbar) and the Hub Setup Wizard can download a newer `metroid_bread.apworld` from [GitHub Releases](https://github.com/Dummydud3/metroid-dread-apworld/releases) when remote `world_version` is ahead of local. You are always prompted before download. Builds from *before* this feature still need one manual install of a release that includes the updater. In this fork the updater still checks the original repository, so decline its offers to keep kaiHEN support (see [Play on Switch 2](#play-on-switch-2-kaihen)).
 
 ## Generate / play
 
@@ -20,27 +20,52 @@ RemoteLua TCP details (listen vs connect, passive retry): see [docs/remote_lua_c
 
 ## Play on Switch 2 (kaiHEN)
 
-Metroid Dread 2.1.0 runs this world on a real Switch 2 through [kaiHEN](https://github.com/ouncebrew/kaihen) (20261201 or newer).
+This fork ([Panic0916/metroid-dread-apworld](https://github.com/Panic0916/metroid-dread-apworld), branch `kaihen-switch2`) runs Metroid Dread 2.1.0 with this world on a real Switch 2 through [kaiHEN](https://github.com/ouncebrew/kaihen) 20261201 or newer, from the game card or through [NX2 BreRun](https://github.com/byizmysh/nx2-brerun). Both were tested end to end: the game connects and items sync.
 
-1. **Dump your own game** with the update, as extracted RomFS. [KaiDump](https://github.com/BlafKing/KaiDump) does this on the console; choose "Game (base + update)" and the Extracted format. Use the dumped `romfs` folder as the Hub's **Source path**.
-2. In the Hub's **Patch game** panel, choose **kaiHEN (Switch 2)** and pick an empty output folder on your PC. This mode builds the changes into the game's `.pkg` files and installs a kaiHEN build of the Remote Lua `subsdk9` ([source](https://github.com/Panic0916/open-dread-rando-exlaunch/tree/kaihen-switch2)).
-3. Copy the output to the SD card (FTP or SW2Transfer):
-   - `contents/010093801237C000/romfs` and `contents/010093801237C000/exefs/subsdk9` → `sdmc:/kaihen/contents/010093801237C000/`
+### What was wrong, and the fixes
+
+| Problem | Cause | Fix |
+|---|---|---|
+| The Remote Lua module (`subsdk9`) could not hook the game | kaiHEN keeps the game's signed `main.npdm`, which does not allow the syscalls exlaunch uses to write code (`svcMapProcessMemory`), so a custom `main.npdm` is ignored | A kaiHEN build of open-dread-rando-exlaunch writes its hooks through kaiHEN's RO service (`WriteCode`, `AttachProcess`) instead ([source](https://github.com/Panic0916/open-dread-rando-exlaunch/tree/kaihen-switch2)). It ships as `exlaunch/deploy-kaihen/subsdk9` |
+| A new save went back to the title screen (*level changes not found*) | The usual "romfs" output keeps changed level files loose and relies on the module's depackager to load them | The **kaiHEN (Switch 2)** output builds the changes into the game's `.pkg` files instead (pkg mode) |
+| Crash at boot through BreRun | The module chose its hook offsets from the console's display version, which under BreRun is the donor game's, so 2.1.0 got 1.0.0 offsets | The module reads the version from `main`'s build ID |
+| Client never connected to the game (`bootstrap chunk N has unbalanced quotes`) | The client's quote check did not understand Lua long strings, which the bootstrap uses to send `ap_min_life.lua` | The check skips long strings and comments (affects every platform, not only Switch 2) |
+| The Hub kept its old screens after installing a new apworld | The Hub refreshed only the world files when the client script had moved | The Hub refreshes itself whenever the apworld changes |
+| Not available | The OdrMap/OdrTip extras (map icons, loading-screen tips) need the custom module, whose source is not public | — |
+
+### Install
+
+1. Get `metroid_bread.apworld` built from this fork: from this fork's Releases if there is one, or build it by zipping the repository into a `metroid_bread/` folder, skipping what `.apignore` lists.
+2. Close Archipelago and the Hub, replace `custom_worlds/metroid_bread.apworld`, and restart.
+3. **Generate a new multiworld with this apworld.** It reads item placements from the seed's slot data; seeds made by older versions (1.8.6) cannot be patched and the client says so.
+4. If the Hub offers an update from the original repository, decline it: that build has no kaiHEN support.
+
+### Patch and play from the game card
+
+1. **Dump your own game with its update**, as extracted RomFS. [KaiDump](https://github.com/BlafKing/KaiDump) does this on the console: choose "Game (base + update)" and the Extracted format. If it says only the base game will be dumped, update KaiDump or start kaiHEN through Dread. Use the dumped `romfs` folder as the Hub's **Source path**.
+2. In the Hub's **Patch game** panel, choose **kaiHEN (Switch 2)** and pick an empty output folder on your PC.
+3. Copy the output to the SD card (FTP, or [SW2Transfer](https://github.com/Rodpad/SW2Transfer), which cannot be reached while a game is running):
+   - `contents/010093801237c000/romfs` and `contents/010093801237c000/exefs/subsdk9` → `sdmc:/kaihen/contents/010093801237c000/` (no `main.npdm`)
    - `exefs_patches/DreadRandovania` → `sdmc:/kaihen/exefs_patches/DreadRandovania`
-4. Launch Dread normally (not holding R) and start a **new** save.
-5. In the Hub, set **Dread IP (Remote Lua)** to the Switch's IP address, then connect.
+4. Launch Dread normally (not holding R) and start a **new** save. In game, *Disconnected* means the module is running and waiting for the client.
+5. In the Hub, set **Dread IP (Remote Lua)** to the Switch's IP address and connect. After a new patch of the same seed, reconnecting is enough; after a new seed, copy the new `romfs` again.
 
-### Through NX2 BreRun (dump, no cartridge)
+### Through NX2 BreRun (dump, no game card)
 
-[NX2 BreRun](https://github.com/byizmysh/nx2-brerun) runs a Switch 1 dump in place of an installed Switch 1 game (the *donor*) through kaiHEN's LayeredFS, so the same files work with three changes:
+BreRun runs a Switch 1 dump in place of an installed Switch 1 game (the *donor*) through kaiHEN's LayeredFS. The same patch output works, installed differently:
 
-- **Donor:** Dread runs with the donor's permissions. Pick a donor that BreRun does not warn about: Dread itself uses `ldr:ro` and `bsd:u`, which the Remote Lua module also needs. The game's own installed copy always works.
-- **RomFS:** install the patched `romfs` folder as a mod pack, `sdmc:/switch/nx2-brerun/contents/010093801237c000/mods/<name>/romfs/` (or a mod set, **Y → LayeredFS settings → RomFS mod sets**), and enable it.
-- **subsdk9:** BreRun records the prepared `exefs/` and refuses to launch if it changes, and fills unused module slots with empty `.stub` files. Launch the plain game once so BreRun prepares it, then add the module to the prepared folder, `sdmc:/nx2-brerun/native-switch/010093801237c000-<id>/`, with `patcher/brerun_add_module.py <prepared folder> --module exlaunch/deploy-kaihen/subsdk9`. It swaps `exefs/subsdk9.stub` for the module and rewrites BreRun's two ExeFS receipts the same way BreRun does (`--restore` undoes it). If BreRun re-imports or re-prepares the game, run it again.
+1. Import Dread 2.1.0 in BreRun (with its update) and launch it once unmodified, so BreRun prepares it in `sdmc:/nx2-brerun/native-switch/010093801237c000-<id>/`.
+2. **Game files:** copy the patched `romfs` to `sdmc:/switch/nx2-brerun/contents/010093801237C000/mods/<name>/romfs/` and enable that mod pack in BreRun.
+3. **Module:** BreRun records every file in the prepared `exefs/` (`.brerun-exefs-inventory-v1`, `.brerun-exefs-content-v1`) and refuses to launch if one changes, and it fills unused module slots with empty `.stub` files. Use `patcher/brerun_add_module.py`:
+   1. Copy `info.txt`, both `.brerun-exefs-*` files and `exefs/` from the prepared folder to your PC, keeping the layout.
+   2. Run `python patcher/brerun_add_module.py <that folder> --check`, then `python patcher/brerun_add_module.py <that folder> --module exlaunch/deploy-kaihen/subsdk9`.
+   3. Copy back `exefs/subsdk9` and both `.brerun-exefs-*` files, and delete `exefs/subsdk9.stub` on the SD card.
 
-The IPS patches stay in `sdmc:/kaihen/exefs_patches/DreadRandovania`; kaiHEN applies them by build ID however Dread starts. The kaiHEN `subsdk9` reads Dread's version from `main`'s build ID, because under BreRun the console reports the donor's version (older builds of it crashed there). Tested through BreRun with Super Mario RPG as the donor, Service stand-in on. Dread's patch only changes `main`, and exlaunch finds the game's code at run time, so the module addresses BreRun's loader uses do not matter (unlike mods whose patches jump into their module at fixed distances).
+   `--restore` undoes it. If BreRun re-imports or re-prepares the game, do it again.
+4. **Donor:** Dread runs with the donor's permissions. The module needs `ldr:ro` and `bsd:u`, which Dread itself uses, so any donor BreRun does not warn about works. Tested with Super Mario RPG as the donor and **Service stand-in** on (saves on the card).
+5. Launch from BreRun, start a new save, and connect as above.
 
-Not available on Switch 2 yet: the OdrMap/OdrTip extras (map icons, loading-screen tips), because their source is not public. Everything else, including the Archipelago connection and item sync, works.
+The IPS patches stay in `sdmc:/kaihen/exefs_patches/DreadRandovania`; kaiHEN applies them by build ID however Dread starts. Dread's patch only changes `main`, and exlaunch finds the game's code at run time, so BreRun's module placement does not matter (unlike mods whose patches jump into their module at fixed distances). `--bake-ips` can build the patch into `main` instead, but Dread does not need it.
 
 ## Launch the client
 
