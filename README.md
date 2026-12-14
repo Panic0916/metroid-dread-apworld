@@ -102,3 +102,19 @@ Healthy Hub installs skip the wizard. Node.js **≥18** is required (Node **26**
 First Hub launch may still install Electron deps via npm when needed.
 
 If the room has a password, the URI/client may prompt you for it.
+
+## Credits
+
+This fork only adds Switch 2 support. The work it builds on belongs to these people and projects:
+
+- **[Dummydud3](https://github.com/Dummydud3/metroid-dread-apworld)**: Metroid Bread, the Archipelago world, client Hub and patcher this fork is based on.
+- **[Randovania](https://github.com/randovania)** and its contributors: [open-dread-rando](https://github.com/randovania/open-dread-rando) (the patcher), [open-dread-rando-exlaunch](https://github.com/randovania/open-dread-rando-exlaunch) (the Remote Lua module ported here), [mercury-engine-data-structures](https://github.com/randovania/mercury-engine-data-structures) (Dread's file formats) and Randovania's Dread logic and connector design.
+- **[shadowninja108](https://github.com/shadowninja108/exlaunch)**: exlaunch, the code-injection framework under the Remote Lua module.
+- **[Archipelago](https://github.com/ArchipelagoMW/Archipelago)**: the multiworld framework and the client core bundled in `ap_core`.
+- **[ouncebrew](https://github.com/ouncebrew/kaihen)**: kaiHEN, including LayeredFS, IPS patching and the RO `WriteCode`/`AttachProcess` commands that make the Switch 2 port possible.
+- **[byizmysh](https://github.com/byizmysh/nx2-brerun)**: NX2 BreRun, built on **[Olmectron](https://github.com/Olmectron)**'s nx2-relink and nx2-flow (including the service stand-in module).
+- **[BlafKing](https://github.com/BlafKing/KaiDump)**: KaiDump, for dumping the game on a Switch 2.
+- **[Rodpad](https://github.com/Rodpad/SW2Transfer)**: SW2Transfer, used to move files to and from the console while developing this.
+- **[Panic0916](https://github.com/Panic0916/lumi-switch2-fix)**: the Switch 2 port, testing on real hardware, and the Luminescent Switch 2 fix whose BreRun approach (adding a module and updating BreRun's ExeFS records) this follows.
+
+Metroid Dread is © Nintendo and MercurySteam. This project is unofficial and not affiliated with Nintendo, MercurySteam, or the projects above.
