@@ -492,19 +492,24 @@ def materialize_hub_from_apworld(apworld: Path, dest_world: Path) -> Path:
     dest_hub = dest_world / HUB_DIR_NAME
     stamp_path = dest_world / APWORLD_STAMP_NAME
     stamp = _apworld_stamp(apworld)
-    if runtime_tree_ready(dest_world) and stamp_path.is_file():
+    same_apworld = False
+    if stamp_path.is_file():
         try:
-            if stamp_path.read_text(encoding="utf-8").strip() == stamp:
-                return dest_hub
+            same_apworld = stamp_path.read_text(encoding="utf-8").strip() == stamp
         except OSError:
-            pass
+            same_apworld = False
+    if same_apworld and runtime_tree_ready(dest_world):
+        return dest_hub
 
     dest_world.mkdir(parents=True, exist_ok=True)
     hub_ok = (dest_hub / "package.json").is_file() and (dest_hub / "main.js").is_file()
     client_ok = (dest_world / CLIENT_SCRIPT_NAME).is_file()
 
-    # Reuse Hub files already on disk when the saved package version matches.
-    if hub_ok and not client_ok:
+    # Reuse Hub files already on disk only when they came from this same apworld
+    # (the saved stamp matches). After an apworld change, fall through to the full
+    # refresh below; otherwise an old Hub stays in place next to the new world
+    # files (seen when the client moved to client/MetroidBreadClient.py).
+    if hub_ok and not client_ok and same_apworld:
         logger.info(
             "Completing runtime world files from %s → %s (Hub already present)",
             apworld,
