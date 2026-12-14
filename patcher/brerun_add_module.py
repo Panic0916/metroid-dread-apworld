@@ -20,6 +20,10 @@ Before each launch BreRun recomputes both and refuses to start if anything in
 
 ``--restore`` puts the stub back and rewrites the receipts.
 
+``--bake-ips`` builds exefs IPS patches into ``exefs/main`` instead of having
+kaiHEN load them; BreRun launches have crashed with an added module and
+loaded IPS patches together.
+
 Leave at least one other empty ``subsdkN.stub``: BreRun puts its own save
 module (standin.nso) in the highest free stub slot at launch.
 
@@ -163,6 +167,129 @@ def restore(root: Path, slot: str) -> None:
     write_receipts(root)
 
 
+# --- Building an IPS patch into exefs/main ------------------------------------
+#
+# A game launched through BreRun can crash when kaiHEN loads both an added
+# exefs module and IPS patches from sdmc:/kaihen/exefs_patches. Building the
+# patch into exefs/main (as the Luminescent Switch 2 fix does) avoids the IPS
+# load. The result is an NSO with uncompressed segments and correct segment
+# hashes; its build ID is unchanged.
+
+def _lz4_block_decompress(src: bytes, size: int) -> bytes:
+    out = bytearray()
+    i = 0
+    n = len(src)
+    while i < n:
+        token = src[i]
+        i += 1
+        lit = token >> 4
+        if lit == 15:
+            while True:
+                b = src[i]
+                i += 1
+                lit += b
+                if b != 255:
+                    break
+        out += src[i:i + lit]
+        i += lit
+        if i >= n:
+            break
+        offset = src[i] | (src[i + 1] << 8)
+        i += 2
+        if offset == 0:
+            raise BreRunError("bad LZ4 data in main")
+        match = (token & 15) + 4
+        if (token & 15) == 15:
+            while True:
+                b = src[i]
+                i += 1
+                match += b
+                if b != 255:
+                    break
+        start = len(out) - offset
+        for k in range(match):
+            out.append(out[start + k])
+    if len(out) != size:
+        raise BreRunError("main did not decompress to its recorded size")
+    return bytes(out)
+
+
+def _nso_segments(nso: bytes):
+    if nso[:4] != b"NSO0":
+        raise BreRunError("exefs/main is not an NSO")
+    flags = int.from_bytes(nso[0xC:0x10], "little")
+    segs = []
+    for k in range(3):
+        file_off, mem_off, size = (int.from_bytes(nso[0x10 + k * 0x10 + 4 * j:0x14 + k * 0x10 + 4 * j], "little")
+                                   for j in range(3))
+        csize = int.from_bytes(nso[0x60 + 4 * k:0x64 + 4 * k], "little")
+        raw = nso[file_off:file_off + (csize if flags & (1 << k) else size)]
+        data = _lz4_block_decompress(raw, size) if flags & (1 << k) else bytes(raw)
+        segs.append({"mem_off": mem_off, "size": size, "data": bytearray(data)})
+    return flags, segs
+
+
+def _ips_records(ips: bytes):
+    if ips[:5] == b"IPS32":
+        i, width, end = 5, 4, b"EEOF"
+    elif ips[:5] == b"PATCH":
+        i, width, end = 5, 3, b"EOF"
+    else:
+        raise BreRunError("not an IPS/IPS32 patch")
+    while ips[i:i + len(end)] != end:
+        off = int.from_bytes(ips[i:i + width], "big")
+        i += width
+        size = int.from_bytes(ips[i:i + 2], "big")
+        i += 2
+        if size == 0:
+            count = int.from_bytes(ips[i:i + 2], "big")
+            yield off, ips[i + 2:i + 3] * count
+            i += 3
+        else:
+            yield off, ips[i:i + size]
+            i += size
+
+
+def nso_build_id(nso: bytes) -> str:
+    return nso[0x40:0x60].hex().upper()
+
+
+def bake_ips_into_main(root: Path, patches: list) -> list:
+    """Apply IPS patches whose name matches main's build ID; returns those applied."""
+    main_path = root / "exefs" / "main"
+    nso = main_path.read_bytes()
+    build_id = nso_build_id(nso).rstrip("0")
+    chosen = [p for p in patches if p.stem.upper().rstrip("0") == build_id]
+    if not chosen:
+        raise BreRunError(f"no patch is named after main's build ID {nso_build_id(nso)}")
+    flags, segs = _nso_segments(nso)
+    for patch in chosen:
+        for off, data in _ips_records(patch.read_bytes()):
+            mem = off - 0x100  # exefs IPS offsets count the 0x100-byte NSO header
+            seg = next((s for s in segs if s["mem_off"] <= mem and mem + len(data) <= s["mem_off"] + s["size"]), None)
+            if seg is None:
+                raise BreRunError(f"{patch.name}: record at {off:#x} is outside main's segments")
+            at = mem - seg["mem_off"]
+            seg["data"][at:at + len(data)] = data
+    header = bytearray(nso[:0x100])
+    # Module name and anything else before the first segment stay where they were.
+    first = min(int.from_bytes(nso[0x10 + k * 0x10:0x14 + k * 0x10], "little") for k in range(3))
+    body = bytearray(nso[0x100:first])
+    pos = first
+    for k, seg in enumerate(segs):
+        header[0x10 + k * 0x10:0x14 + k * 0x10] = pos.to_bytes(4, "little")
+        header[0x60 + 4 * k:0x64 + 4 * k] = seg["size"].to_bytes(4, "little")
+        header[0xA0 + 0x20 * k:0xC0 + 0x20 * k] = hashlib.sha256(seg["data"]).digest()
+        body += seg["data"]
+        pos += seg["size"]
+    flags &= ~0b111  # segments stored uncompressed; hash-check bits kept
+    header[0xC:0x10] = flags.to_bytes(4, "little")
+    tmp = main_path.with_name("main.tmp")
+    tmp.write_bytes(bytes(header) + bytes(body))
+    tmp.replace(main_path)
+    return chosen
+
+
 def main(argv: Optional[list] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("prepared", type=Path,
@@ -172,6 +299,9 @@ def main(argv: Optional[list] = None) -> int:
     ap.add_argument("--slot", default="subsdk9", help="module slot (default subsdk9)")
     ap.add_argument("--restore", action="store_true", help="remove the module and put the stub back")
     ap.add_argument("--check", action="store_true", help="only check that the receipts match")
+    ap.add_argument("--bake-ips", type=Path, nargs="+", metavar="IPS",
+                    help="build these exefs IPS patches (named after main's build ID) into exefs/main; "
+                         "then take them out of sdmc:/kaihen/exefs_patches for BreRun launches")
     args = ap.parse_args(argv)
     try:
         if args.check:
@@ -181,10 +311,16 @@ def main(argv: Optional[list] = None) -> int:
             restore(args.prepared, args.slot)
             print(f"OK: removed exefs/{args.slot}, put the stub back, rewrote the receipts")
         else:
-            if not args.module:
-                ap.error("--module is required (or use --check / --restore)")
-            add_module(args.prepared, args.module, args.slot)
-            print(f"OK: added exefs/{args.slot} and rewrote the receipts")
+            if not args.module and not args.bake_ips:
+                ap.error("--module or --bake-ips is required (or use --check / --restore)")
+            if args.module:
+                add_module(args.prepared, args.module, args.slot)
+                print(f"OK: added exefs/{args.slot} and rewrote the receipts")
+            if args.bake_ips:
+                check_receipts(args.prepared)
+                applied = bake_ips_into_main(args.prepared, args.bake_ips)
+                write_receipts(args.prepared)
+                print(f"OK: built {', '.join(p.name for p in applied)} into exefs/main and rewrote the receipts")
     except (BreRunError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
