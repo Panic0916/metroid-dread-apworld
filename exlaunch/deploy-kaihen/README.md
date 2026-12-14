@@ -7,6 +7,8 @@ homebrew environment. The patcher installs it when the Hub's output layout is
 - Source: https://github.com/Panic0916/open-dread-rando-exlaunch (branch `kaihen-switch2`)
 - Game: Metroid Dread 2.1.0
 - Needs kaiHEN 20261201 or newer (for RO's `WriteCode` and `AttachProcess` commands).
+- Reads the game version from `main`'s build ID, so it also works when a launcher
+  such as NX2 BreRun runs Dread in place of another installed game.
 
 kaiHEN keeps the game's signed `main.npdm`, which does not allow the syscalls
 upstream exlaunch uses to patch code (`svcMapProcessMemory` and friends). This

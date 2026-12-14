@@ -20,9 +20,9 @@ Before each launch BreRun recomputes both and refuses to start if anything in
 
 ``--restore`` puts the stub back and rewrites the receipts.
 
-``--bake-ips`` builds exefs IPS patches into ``exefs/main`` instead of having
-kaiHEN load them; BreRun launches have crashed with an added module and
-loaded IPS patches together.
+``--bake-ips`` optionally builds exefs IPS patches into ``exefs/main`` instead
+of having kaiHEN load them from sdmc:/kaihen/exefs_patches. Dread does not need
+it: kaiHEN applies its IPS by build ID under BreRun too.
 
 Leave at least one other empty ``subsdkN.stub``: BreRun puts its own save
 module (standin.nso) in the highest free stub slot at launch.
@@ -169,11 +169,10 @@ def restore(root: Path, slot: str) -> None:
 
 # --- Building an IPS patch into exefs/main ------------------------------------
 #
-# A game launched through BreRun can crash when kaiHEN loads both an added
-# exefs module and IPS patches from sdmc:/kaihen/exefs_patches. Building the
-# patch into exefs/main (as the Luminescent Switch 2 fix does) avoids the IPS
-# load. The result is an NSO with uncompressed segments and correct segment
-# hashes; its build ID is unchanged.
+# For mods that would rather not rely on sdmc:/kaihen/exefs_patches (the
+# Luminescent Switch 2 fix builds its patch into main). The result is an NSO
+# with uncompressed segments and correct segment hashes; its build ID is
+# unchanged. Dread does not need this.
 
 def _lz4_block_decompress(src: bytes, size: int) -> bytes:
     out = bytearray()
@@ -300,8 +299,8 @@ def main(argv: Optional[list] = None) -> int:
     ap.add_argument("--restore", action="store_true", help="remove the module and put the stub back")
     ap.add_argument("--check", action="store_true", help="only check that the receipts match")
     ap.add_argument("--bake-ips", type=Path, nargs="+", metavar="IPS",
-                    help="build these exefs IPS patches (named after main's build ID) into exefs/main; "
-                         "then take them out of sdmc:/kaihen/exefs_patches for BreRun launches")
+                    help="optional: build these exefs IPS patches (named after main's build ID) "
+                         "into exefs/main")
     args = ap.parse_args(argv)
     try:
         if args.check:
