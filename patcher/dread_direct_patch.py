@@ -56,6 +56,7 @@ def load_config() -> Dict[str, Any]:
         "output_path": str(DEFAULT_RYUJINX_MOD),
         "ryujinx_output_path": str(DEFAULT_RYUJINX_MOD),
         "atmosphere_output_path": "",
+        "kaihen_output_path": "",
         "mod_compatibility": "ryujinx",
         "player_name": "DreadPlayer",
         "clean_output": False,
@@ -72,7 +73,12 @@ def load_config() -> Dict[str, Any]:
     # Update the saved platform paths when output_path changes.
     compat = cfg["mod_compatibility"]
     out = str(cfg.get("output_path") or "").strip()
-    if compat == "atmosphere":
+    if compat == "kaihen":
+        if out and not str(cfg.get("kaihen_output_path") or "").strip():
+            cfg["kaihen_output_path"] = out
+        if not str(cfg.get("ryujinx_output_path") or "").strip():
+            cfg["ryujinx_output_path"] = str(DEFAULT_RYUJINX_MOD)
+    elif compat == "atmosphere":
         if out and not str(cfg.get("atmosphere_output_path") or "").strip():
             cfg["atmosphere_output_path"] = out
         if not str(cfg.get("ryujinx_output_path") or "").strip():
@@ -87,15 +93,34 @@ def load_config() -> Dict[str, Any]:
 
 def normalize_mod_compatibility(value: Optional[str]) -> str:
     raw = (value or "ryujinx").strip().lower()
+    if raw in ("kaihen", "switch2", "switch 2", "sw2", "ns2"):
+        return "kaihen"
     if raw in ("atmosphere", "atmos", "cfw", "switch", "hardware"):
         return "atmosphere"
     return "ryujinx"
 
 
+def is_sd_layout(compat: str) -> bool:
+    """Atmosphere and kaiHEN both use <root>/contents/<tid>/{romfs,exefs}."""
+    return compat in ("atmosphere", "kaihen")
+
+
+def odr_compatibility(compat: str) -> str:
+    """open-dread-rando only knows ryujinx/atmosphere; kaiHEN uses the Atmosphere layout."""
+    return "atmosphere" if compat == "kaihen" else compat
+
+
+# kaiHEN (Switch 2) keeps the game's signed main.npdm, so exlaunch's usual
+# svcMapProcessMemory path is not allowed. This build of open-dread-rando-exlaunch
+# writes its hooks through kaiHEN's RO service instead
+# (https://github.com/Panic0916/open-dread-rando-exlaunch, branch kaihen-switch2).
+KAIHEN_EXLAUNCH_DEPLOY = ROOT / "exlaunch" / "deploy-kaihen"
+
+
 def mod_layout_paths(output: Path, compatibility: str) -> Dict[str, Path]:
     """Resolve romfs / exefs / IPS dirs the same way open-dread-rando does."""
     compat = normalize_mod_compatibility(compatibility)
-    if compat == "atmosphere":
+    if is_sd_layout(compat):
         mod_root = output / "contents" / DREAD_TITLE_ID
         return {
             "compatibility": compat,
@@ -117,14 +142,14 @@ def mod_layout_paths(output: Path, compatibility: str) -> Dict[str, Path]:
 def clean_mod_output(output: Path, compatibility: str) -> None:
     """Remove previous Metroid Bread / Randovania mod files only."""
     compat = normalize_mod_compatibility(compatibility)
-    if compat == "atmosphere":
+    if is_sd_layout(compat):
         targets = [
             output / "contents" / DREAD_TITLE_ID,
             output / "exefs_patches" / "DreadRandovania",
         ]
         for path in targets:
             if path.exists():
-                log(f"[INFO] Cleaning Atmosphere mod path: {path}")
+                log(f"[INFO] Cleaning {compat} mod path: {path}")
                 shutil.rmtree(path, ignore_errors=True)
         return
 
@@ -334,8 +359,13 @@ def ensure_remote_lua(
         if mod_compatibility is not None
         else patcher_data.get("mod_compatibility")
     )
-    patcher_data["mod_compatibility"] = compat
-    patcher_data["mod_category"] = patcher_data.get("mod_category") or "romfs"
+    patcher_data["mod_compatibility"] = odr_compatibility(compat)
+    if compat == "kaihen":
+        # Build the changes into the .pkg files. "romfs" output needs exlaunch's
+        # depackager to load loose level files, and pkg output does not.
+        patcher_data["mod_category"] = "pkg"
+    else:
+        patcher_data["mod_category"] = patcher_data.get("mod_category") or "romfs"
     from worlds.metroid_bread.patcher.ap_to_patcher import apply_company_title_screen
 
     title = apply_company_title_screen(patcher_data, seed_id=seed_id)
@@ -1826,9 +1856,22 @@ def finalize_mod(
         log(f"[WARN] exefs/ not found — creating {exefs} for custom OdrMap overlay")
         exefs.mkdir(parents=True, exist_ok=True)
 
-    # Add custom map helpers over ODR's normal Remote Lua build when available.
-    log(f"[INFO] Installing custom OdrMap/OdrTip subsdk9 -> {exefs} ({compat})")
-    install_custom_exlaunch(exefs, custom_exlaunch_deploy)
+    if compat == "kaihen":
+        # kaiHEN build of open-dread-rando-exlaunch (Remote Lua, no OdrMap/OdrTip).
+        log(f"[INFO] Installing kaiHEN subsdk9 -> {exefs}")
+        if not (KAIHEN_EXLAUNCH_DEPLOY / "subsdk9").is_file():
+            raise PatchError(f"kaiHEN subsdk9 missing at {KAIHEN_EXLAUNCH_DEPLOY}")
+        install_custom_exlaunch(exefs, KAIHEN_EXLAUNCH_DEPLOY)
+        # kaiHEN only accepts a main.npdm whose permissions match the game's
+        # signed one, so a custom npdm would be ignored. Leave none behind.
+        stale_npdm = exefs / "main.npdm"
+        if stale_npdm.is_file():
+            stale_npdm.unlink()
+            log("[OK] removed exefs/main.npdm (kaiHEN uses the game's own)")
+    else:
+        # Add custom map helpers over ODR's normal Remote Lua build when available.
+        log(f"[INFO] Installing custom OdrMap/OdrTip subsdk9 -> {exefs} ({compat})")
+        install_custom_exlaunch(exefs, custom_exlaunch_deploy)
     if station_map_warp:
         from worlds.metroid_bread.patcher.controller_input_patch import install_controller_input_patch
 
@@ -1995,11 +2038,15 @@ def patch_from_slot(
         None,
     )
     if romfs_for_verify is None:
-        raise PatchError(
-            "open-dread-rando finished but no maps/levels/c10_samus tree was found "
-            f"under {output} — cannot verify elevator patches"
-        )
-    verify_elevator_brflds(romfs_for_verify, out_json)
+        if compat != "kaihen":
+            raise PatchError(
+                "open-dread-rando finished but no maps/levels/c10_samus tree was found "
+                f"under {output} — cannot verify elevator patches"
+            )
+        # pkg output keeps level files inside the .pkg files.
+        log("[WARN] elevator verify skipped (kaiHEN pkg output has no loose maps/levels tree)")
+    else:
+        verify_elevator_brflds(romfs_for_verify, out_json)
     finalize_mod(
         output,
         out_json,
@@ -2016,7 +2063,16 @@ def patch_from_slot(
     maybe_reveal_minimap_save(enabled=reveal_minimap_save)
 
     log("\n" + "=" * 60)
-    if compat == "atmosphere":
+    if compat == "kaihen":
+        log("DONE - kaiHEN (Switch 2) layout ready under your output folder:")
+        log(f"  romfs/exefs : {layout['romfs'].parent}")
+        log(f"  IPS patches : {layout['exefs_patches']}")
+        log("Copy to the Switch 2 SD card:")
+        log(f"  {layout['romfs'].parent.name}/romfs and exefs/subsdk9 -> sdmc:/kaihen/contents/{DREAD_TITLE_ID}/")
+        log("  exefs_patches/DreadRandovania -> sdmc:/kaihen/exefs_patches/DreadRandovania")
+        log("Launch Dread normally (not holding R), start a NEW save, then in the Hub")
+        log("  set Dread IP to the Switch's IP -> /connect ... -> /connect_dread")
+    elif compat == "atmosphere":
         log("DONE - Atmosphere layout ready under your CFW root:")
         log(f"  romfs/exefs : {layout['romfs'].parent}")
         log(f"  IPS patches : {layout['exefs_patches']}")
@@ -2074,7 +2130,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     parser.add_argument(
         "--mod-compatibility",
-        choices=["ryujinx", "atmosphere"],
+        choices=["ryujinx", "atmosphere", "kaihen"],
         default=normalize_mod_compatibility(cfg.get("mod_compatibility")),
         help="Output layout: Ryujinx DreadRandovania/ vs Atmosphere contents/<tid>/",
     )
@@ -2093,7 +2149,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         out_s = str(args.output)
         ryujinx_out = str(cfg.get("ryujinx_output_path") or DEFAULT_RYUJINX_MOD)
         atmosphere_out = str(cfg.get("atmosphere_output_path") or "")
-        if compat == "atmosphere":
+        kaihen_out = str(cfg.get("kaihen_output_path") or "")
+        if compat == "kaihen":
+            kaihen_out = out_s
+        elif compat == "atmosphere":
             atmosphere_out = out_s
         else:
             ryujinx_out = out_s
@@ -2103,6 +2162,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 "output_path": out_s,
                 "ryujinx_output_path": ryujinx_out,
                 "atmosphere_output_path": atmosphere_out,
+                "kaihen_output_path": kaihen_out,
                 "mod_compatibility": compat,
                 "player_name": args.player,
                 "clean_output": bool(args.clean),

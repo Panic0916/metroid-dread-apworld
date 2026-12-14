@@ -196,6 +196,7 @@ const DEFAULT_CONFIG = {
     DREAD_TITLE_ID
   ),
   atmosphere_output_path: "",
+  kaihen_output_path: "",
   mod_compatibility: "ryujinx",
   games_folder: DEFAULT_OUTPUT_SCAN,
   ryujinx_path: "",
@@ -210,6 +211,9 @@ const DEFAULT_CONFIG = {
 
 function normalizeModCompatibility(value) {
   const raw = String(value || "ryujinx").trim().toLowerCase();
+  if (["kaihen", "switch2", "switch 2", "sw2", "ns2"].includes(raw)) {
+    return "kaihen";
+  }
   if (["atmosphere", "atmos", "cfw", "switch", "hardware"].includes(raw)) {
     return "atmosphere";
   }
@@ -378,6 +382,7 @@ function loadConfig() {
       DEFAULT_CONFIG.ryujinx_output_path ||
       DEFAULT_CONFIG.output_path,
     atmosphere_output_path: patch.atmosphere_output_path || "",
+    kaihen_output_path: patch.kaihen_output_path || "",
     mod_compatibility: normalizeModCompatibility(
       patch.mod_compatibility || DEFAULT_CONFIG.mod_compatibility
     ),
@@ -405,11 +410,16 @@ function loadConfig() {
   if (cfg.atmosphere_output_path == null) {
     cfg.atmosphere_output_path = "";
   }
+  if (cfg.kaihen_output_path == null) {
+    cfg.kaihen_output_path = "";
+  }
   if (!cfg.output_path) {
     cfg.output_path =
-      cfg.mod_compatibility === "atmosphere"
-        ? cfg.atmosphere_output_path || ""
-        : cfg.ryujinx_output_path || DEFAULT_CONFIG.output_path;
+      cfg.mod_compatibility === "kaihen"
+        ? cfg.kaihen_output_path || ""
+        : cfg.mod_compatibility === "atmosphere"
+          ? cfg.atmosphere_output_path || ""
+          : cfg.ryujinx_output_path || DEFAULT_CONFIG.output_path;
   }
   if (!cfg.ryujinx_path) {
     cfg.ryujinx_path = findRyujinxPath() || "";
@@ -424,7 +434,9 @@ function saveConfig(partial) {
   const cfg = { ...loadConfig(), ...partial };
   delete cfg.poptracker_path;
   cfg.mod_compatibility = normalizeModCompatibility(cfg.mod_compatibility);
-  if (cfg.mod_compatibility === "atmosphere") {
+  if (cfg.mod_compatibility === "kaihen") {
+    if (cfg.output_path) cfg.kaihen_output_path = cfg.output_path;
+  } else if (cfg.mod_compatibility === "atmosphere") {
     if (cfg.output_path) cfg.atmosphere_output_path = cfg.output_path;
   } else if (cfg.output_path) {
     cfg.ryujinx_output_path = cfg.output_path;
@@ -444,6 +456,7 @@ function saveConfig(partial) {
       ryujinx_output_path:
         cfg.ryujinx_output_path || DEFAULT_CONFIG.ryujinx_output_path,
       atmosphere_output_path: cfg.atmosphere_output_path || "",
+      kaihen_output_path: cfg.kaihen_output_path || "",
       mod_compatibility: cfg.mod_compatibility,
       player_name: cfg.slot || patchDefaults.player_name || "DreadPlayer",
       clean_output: Boolean(cfg.clean_output),

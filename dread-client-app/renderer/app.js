@@ -257,10 +257,11 @@
     yamlLoadedDread: null,
     // Hide debug log lines by default.
     debugLogs: false,
-    // Output layouts: ryujinx or atmosphere.
+    // Output layouts: ryujinx, atmosphere or kaihen (Switch 2).
     modCompatibility: "ryujinx",
     ryujinxOutputPath: "",
     atmosphereOutputPath: "",
+    kaihenOutputPath: "",
   };
 
   const ANSI_RE = /\u001b\[[0-9;]*m/g;
@@ -1887,22 +1888,45 @@
 
   function normalizeModCompatibility(value) {
     const raw = String(value || "ryujinx").trim().toLowerCase();
+    if (["kaihen", "switch2", "switch 2", "sw2", "ns2"].includes(raw)) {
+      return "kaihen";
+    }
     if (["atmosphere", "atmos", "cfw", "switch", "hardware"].includes(raw)) {
       return "atmosphere";
     }
     return "ryujinx";
   }
 
+  // Each layout remembers its own output folder.
+  const OUTPUT_STATE_KEY = {
+    ryujinx: "ryujinxOutputPath",
+    atmosphere: "atmosphereOutputPath",
+    kaihen: "kaihenOutputPath",
+  };
+  const OUTPUT_LABEL = {
+    ryujinx: "Ryujinx output folder",
+    atmosphere: "Atmosphere CFW root",
+    kaihen: "kaiHEN output folder",
+  };
+
   function applyModCompatibilityUi(compat, { persist = false } = {}) {
     const next = normalizeModCompatibility(compat);
     state.modCompatibility = next;
     const ryuBtn = $("btn-compat-ryujinx");
     const atmBtn = $("btn-compat-atmosphere");
+    const kaiBtn = $("btn-compat-kaihen");
     if (ryuBtn) ryuBtn.classList.toggle("active", next === "ryujinx");
     if (atmBtn) atmBtn.classList.toggle("active", next === "atmosphere");
+    if (kaiBtn) kaiBtn.classList.toggle("active", next === "kaihen");
     const label = $("output-path-label");
     const hint = $("compat-hint");
-    if (next === "atmosphere") {
+    if (next === "kaihen") {
+      if (label) label.textContent = "kaiHEN output folder (copy to SD:/kaihen)";
+      if (hint) {
+        hint.textContent =
+          "Switch 2 with kaiHEN 20261201 or newer. Writes contents/010093801237c000/{romfs,exefs} + exefs_patches/DreadRandovania/*.ips (pkg mode, kaiHEN subsdk9). Copy them into SD:/kaihen/, then set Dread IP to your Switch's IP. No OdrMap/OdrTip map extras.";
+      }
+    } else if (next === "atmosphere") {
       if (label) label.textContent = "Atmosphere CFW root (e.g. SD:/atmosphere)";
       if (hint) {
         hint.textContent =
@@ -1922,14 +1946,11 @@
         output_path: outputPath,
         ryujinx_output_path: state.ryujinxOutputPath || "",
         atmosphere_output_path: state.atmosphereOutputPath || "",
+        kaihen_output_path: state.kaihenOutputPath || "",
       };
-      if (next === "atmosphere") {
-        partial.atmosphere_output_path = outputPath || state.atmosphereOutputPath || "";
-        state.atmosphereOutputPath = partial.atmosphere_output_path;
-      } else {
-        partial.ryujinx_output_path = outputPath || state.ryujinxOutputPath || "";
-        state.ryujinxOutputPath = partial.ryujinx_output_path;
-      }
+      const key = OUTPUT_STATE_KEY[next];
+      state[key] = outputPath || state[key] || "";
+      partial[`${next}_output_path`] = state[key];
       hub.saveConfig(partial).catch(() => {});
     }
   }
@@ -1938,15 +1959,9 @@
     const next = normalizeModCompatibility(compat);
     const prev = normalizeModCompatibility(state.modCompatibility);
     const currentOut = ($("output-path") && $("output-path").value.trim()) || "";
-    if (prev === "atmosphere") {
-      state.atmosphereOutputPath = currentOut || state.atmosphereOutputPath || "";
-    } else {
-      state.ryujinxOutputPath = currentOut || state.ryujinxOutputPath || "";
-    }
-    const restored =
-      next === "atmosphere"
-        ? state.atmosphereOutputPath || ""
-        : state.ryujinxOutputPath || "";
+    const prevKey = OUTPUT_STATE_KEY[prev];
+    state[prevKey] = currentOut || state[prevKey] || "";
+    const restored = state[OUTPUT_STATE_KEY[next]] || "";
     if ($("output-path")) $("output-path").value = restored;
     applyModCompatibilityUi(next, { persist: true });
   }
@@ -1957,10 +1972,7 @@
       $("patch-log-wrap").open = true;
       return;
     }
-    const outputLabel =
-      state.modCompatibility === "atmosphere"
-        ? "Atmosphere CFW root"
-        : "Ryujinx output folder";
+    const outputLabel = OUTPUT_LABEL[normalizeModCompatibility(state.modCompatibility)];
     if (!$("output-path").value.trim()) {
       appendPlainLine(`${outputLabel} is required.`, $("patch-log"));
       $("patch-log-wrap").open = true;
@@ -1980,11 +1992,7 @@
 
     const modCompatibility = normalizeModCompatibility(state.modCompatibility);
     const outputPath = $("output-path").value.trim();
-    if (modCompatibility === "atmosphere") {
-      state.atmosphereOutputPath = outputPath;
-    } else {
-      state.ryujinxOutputPath = outputPath;
-    }
+    state[OUTPUT_STATE_KEY[modCompatibility]] = outputPath;
 
     const result = await hub.runPatch({
       slotPath: state.slotPath,
@@ -2191,16 +2199,17 @@
     if (p) $("base-rom").value = p;
   });
   $("btn-browse-output").addEventListener("click", async () => {
-    const atm = state.modCompatibility === "atmosphere";
+    const compat = normalizeModCompatibility(state.modCompatibility);
     const p = await hub.pickFolder(
-      atm
-        ? "Select Atmosphere CFW root (usually the atmosphere folder on your SD)"
-        : "Select Ryujinx mod output folder"
+      compat === "kaihen"
+        ? "Select a folder for the kaiHEN mod (copy its contents to SD:/kaihen)"
+        : compat === "atmosphere"
+          ? "Select Atmosphere CFW root (usually the atmosphere folder on your SD)"
+          : "Select Ryujinx mod output folder"
     );
     if (p) {
       $("output-path").value = p;
-      if (atm) state.atmosphereOutputPath = p;
-      else state.ryujinxOutputPath = p;
+      state[OUTPUT_STATE_KEY[compat]] = p;
       applyModCompatibilityUi(state.modCompatibility, { persist: true });
     }
   });
@@ -2209,6 +2218,9 @@
   });
   $("btn-compat-atmosphere").addEventListener("click", () => {
     switchModCompatibility("atmosphere");
+  });
+  $("btn-compat-kaihen").addEventListener("click", () => {
+    switchModCompatibility("kaihen");
   });
   $("btn-patch").addEventListener("click", () => runPatch());
   $("btn-cancel-patch").addEventListener("click", async () => {
@@ -2393,6 +2405,7 @@
       (state.modCompatibility === "ryujinx" ? cfg.output_path || "" : "") ||
       "";
     state.atmosphereOutputPath = cfg.atmosphere_output_path || "";
+    state.kaihenOutputPath = cfg.kaihen_output_path || "";
     $("output-path").value = cfg.output_path || "";
     applyModCompatibilityUi(state.modCompatibility);
     $("freesink").checked = cfg.freesink !== false;

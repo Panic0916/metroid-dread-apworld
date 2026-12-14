@@ -18,6 +18,20 @@ The client Hub lives inside this world package (and inside the `.apworld`).
 
 RemoteLua TCP details (listen vs connect, passive retry): see [docs/remote_lua_connection.md](docs/remote_lua_connection.md).
 
+## Play on Switch 2 (kaiHEN)
+
+Metroid Dread 2.1.0 runs this world on a real Switch 2 through [kaiHEN](https://github.com/ouncebrew/kaihen) (20261201 or newer).
+
+1. **Dump your own game** with the update, as extracted RomFS. [KaiDump](https://github.com/BlafKing/KaiDump) does this on the console; choose "Game (base + update)" and the Extracted format. Use the dumped `romfs` folder as the Hub's **Source path**.
+2. In the Hub's **Patch game** panel, choose **kaiHEN (Switch 2)** and pick an empty output folder on your PC. This mode builds the changes into the game's `.pkg` files and installs a kaiHEN build of the Remote Lua `subsdk9` ([source](https://github.com/Panic0916/open-dread-rando-exlaunch/tree/kaihen-switch2)).
+3. Copy the output to the SD card (FTP or SW2Transfer):
+   - `contents/010093801237C000/romfs` and `contents/010093801237C000/exefs/subsdk9` → `sdmc:/kaihen/contents/010093801237C000/`
+   - `exefs_patches/DreadRandovania` → `sdmc:/kaihen/exefs_patches/DreadRandovania`
+4. Launch Dread normally (not holding R) and start a **new** save.
+5. In the Hub, set **Dread IP (Remote Lua)** to the Switch's IP address, then connect.
+
+Not available on Switch 2 yet: the OdrMap/OdrTip extras (map icons, loading-screen tips), because their source is not public. Everything else, including the Archipelago connection and item sync, works.
+
 ## Launch the client
 
 Any of these:
