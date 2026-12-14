@@ -871,17 +871,52 @@ def pack_lua_chunks(chunks: List[str], buffer_size: int = 4096) -> List[str]:
     return packed
 
 
+def _lua_long_bracket_end(code: str, i: int) -> Optional[int]:
+    """If a long bracket ``[[`` / ``[=[`` / ``[==[`` ... opens at ``i``, return the
+    index just past its matching closer, or -1 when it is never closed; else None."""
+    n = len(code)
+    if i >= n or code[i] != "[":
+        return None
+    j = i + 1
+    while j < n and code[j] == "=":
+        j += 1
+    if j >= n or code[j] != "[":
+        return None
+    close = "]" + "=" * (j - i - 1) + "]"
+    idx = code.find(close, j + 1)
+    return -1 if idx < 0 else idx + len(close)
+
+
 def lua_chunk_has_balanced_quotes(code: str) -> bool:
-    """True if double/single quotes are balanced outside -- comments."""
+    """True if double/single quotes are balanced outside comments and long strings.
+
+    Lua long strings (``[[...]]``, ``[=[...]=]``) and long comments
+    (``--[[...]]``) may hold any quote characters; they are skipped whole. The
+    bootstrap embeds dread_scripts/ap_min_life.lua in ``[=[...]=]`` pieces that
+    can end in the middle of a quoted word, which is valid Lua.
+    """
     in_dq = in_sq = False
     i = 0
     n = len(code)
     while i < n:
         c = code[i]
         if not in_dq and not in_sq and c == "-" and i + 1 < n and code[i + 1] == "-":
+            end = _lua_long_bracket_end(code, i + 2)
+            if end is not None:
+                if end < 0:
+                    return False  # unclosed long comment
+                i = end
+                continue
             while i < n and code[i] not in "\r\n":
                 i += 1
             continue
+        if not in_dq and not in_sq and c == "[":
+            end = _lua_long_bracket_end(code, i)
+            if end is not None:
+                if end < 0:
+                    return False  # unclosed long string
+                i = end
+                continue
         if in_dq:
             if c == "\\" and i + 1 < n:
                 i += 2
