@@ -52,18 +52,29 @@ This fork ([Panic0916/metroid-dread-apworld](https://github.com/Panic0916/metroi
 
 ### Through NX2 BreRun (dump, no game card)
 
-BreRun runs a Switch 1 dump in place of an installed Switch 1 game (the *donor*) through kaiHEN's LayeredFS. The same patch output works, installed differently:
+BreRun runs a Switch 1 dump in place of an installed Switch 1 game (the *donor*) through kaiHEN's LayeredFS. The same patch output works, installed differently.
 
-1. Import Dread 2.1.0 in BreRun (with its update) and launch it once unmodified, so BreRun prepares it in `sdmc:/nx2-brerun/native-switch/010093801237c000-<id>/`.
-2. **Game files:** copy the patched `romfs` to `sdmc:/switch/nx2-brerun/contents/010093801237C000/mods/<name>/romfs/` and enable that mod pack in BreRun.
-3. **Module:** BreRun records every file in the prepared `exefs/` (`.brerun-exefs-inventory-v1`, `.brerun-exefs-content-v1`) and refuses to launch if one changes, and it fills unused module slots with empty `.stub` files. Use `patcher/brerun_add_module.py`:
+**You need:**
+- Metroid Dread **and its 2.1.0 update** dumped from your own console as NSP, NSZ or XCI (BreRun does not take KaiDump's NUP files for Switch 1 games), and your console's `prod.keys`.
+- Dread's **RomFS, unpacked, with the update applied**, as the patcher's **Source path**. The ExeFS is not needed: BreRun prepares it from the NSP. Ways to get the RomFS:
+  - **An emulator** that can extract game data, for example Ryujinx: add the game, install the 2.1.0 update, then right-click the game → **Extract Data → RomFS**. It uses the emulator's keys.
+  - **KaiDump** if you also have the game card or an installed copy (see above).
+
+  The folder you pick must contain `gui/`, `packs/` and `system/`.
+
+**Steps:**
+
+1. Put the dump in `sdmc:/Games/Switch1/`, with the update named after the base file plus `.update.nsp` (for example `Metroid Dread.nsp` and `Metroid Dread.nsp.update.nsp`), and `prod.keys` beside `nx2-brerun.nro`. Check that BreRun shows version 2.1.0, then launch it once unmodified, so BreRun prepares it in `sdmc:/nx2-brerun/native-switch/010093801237c000-<id>/`.
+1. Patch in the Hub with **kaiHEN (Switch 2)** as above, using the RomFS as the Source path.
+1. **Game files:** copy the patched `romfs` to `sdmc:/switch/nx2-brerun/contents/010093801237C000/mods/<name>/romfs/` and enable that mod pack in BreRun.
+1. **Module:** BreRun records every file in the prepared `exefs/` (`.brerun-exefs-inventory-v1`, `.brerun-exefs-content-v1`) and refuses to launch if one changes, and it fills unused module slots with empty `.stub` files. Use `patcher/brerun_add_module.py`:
    1. Copy `info.txt`, both `.brerun-exefs-*` files and `exefs/` from the prepared folder to your PC, keeping the layout.
    2. Run `python patcher/brerun_add_module.py <that folder> --check`, then `python patcher/brerun_add_module.py <that folder> --module exlaunch/deploy-kaihen/subsdk9`.
    3. Copy back `exefs/subsdk9` and both `.brerun-exefs-*` files, and delete `exefs/subsdk9.stub` on the SD card.
 
    `--restore` undoes it. If BreRun re-imports or re-prepares the game, do it again.
-4. **Donor:** Dread runs with the donor's permissions. The module needs `ldr:ro` and `bsd:u`, which Dread itself uses, so any donor BreRun does not warn about works. Tested with Super Mario RPG as the donor and **Service stand-in** on (saves on the card).
-5. Launch from BreRun, start a new save, and connect as above.
+1. **Donor:** Dread runs with the donor's permissions. The module needs `ldr:ro` and `bsd:u`, which Dread itself uses, so any donor BreRun does not warn about works. Tested with Super Mario RPG as the donor and **Service stand-in** on (saves on the card).
+1. Launch from BreRun, start a new save, and connect as above.
 
 The IPS patches stay in `sdmc:/kaihen/exefs_patches/DreadRandovania`; kaiHEN applies them by build ID however Dread starts. Dread's patch only changes `main`, and exlaunch finds the game's code at run time, so BreRun's module placement does not matter (unlike mods whose patches jump into their module at fixed distances). `--bake-ips` can build the patch into `main` instead, but Dread does not need it.
 
