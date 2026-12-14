@@ -35,10 +35,10 @@ Metroid Dread 2.1.0 runs this world on a real Switch 2 through [kaiHEN](https://
 [NX2 BreRun](https://github.com/byizmysh/nx2-brerun) runs a Switch 1 dump in place of an installed Switch 1 game (the *donor*) through kaiHEN's LayeredFS, so the same files work with three changes:
 
 - **Donor:** Dread runs with the donor's permissions. Pick a donor that BreRun does not warn about: Dread itself uses `ldr:ro` and `bsd:u`, which the Remote Lua module also needs. The game's own installed copy always works.
-- **RomFS:** put the patched `romfs` folder in a BreRun mod set: `<game data folder>/modsets/<name>/romfs/` (**Y → LayeredFS settings → RomFS mod sets** shows the data folder), then enable the set.
-- **subsdk9:** BreRun records the prepared `exefs/` and refuses to launch if it changes, and fills unused module slots with empty `.stub` files. After BreRun has prepared Dread once, add the module with `patcher/brerun_add_module.py <prepared folder> --module exlaunch/deploy-kaihen/subsdk9`. It swaps `exefs/subsdk9.stub` for the module and rewrites BreRun's two ExeFS receipts the same way BreRun does (`--restore` undoes it). If BreRun prepares the game again, run it again.
+- **RomFS:** install the patched `romfs` folder as a mod pack, `sdmc:/switch/nx2-brerun/contents/010093801237c000/mods/<name>/romfs/` (or a mod set, **Y → LayeredFS settings → RomFS mod sets**), and enable it.
+- **subsdk9:** BreRun records the prepared `exefs/` and refuses to launch if it changes, and fills unused module slots with empty `.stub` files. Launch the plain game once so BreRun prepares it, then add the module to the prepared folder, `sdmc:/nx2-brerun/native-switch/010093801237c000-<id>/`, with `patcher/brerun_add_module.py <prepared folder> --module exlaunch/deploy-kaihen/subsdk9`. It swaps `exefs/subsdk9.stub` for the module and rewrites BreRun's two ExeFS receipts the same way BreRun does (`--restore` undoes it). If BreRun re-imports or re-prepares the game, run it again.
 
-The IPS patches stay in `sdmc:/kaihen/exefs_patches/DreadRandovania`; kaiHEN applies them by build ID however Dread starts. Use BreRun's default LayeredFS launch, not *Compatibility mode*.
+The IPS patches stay in `sdmc:/kaihen/exefs_patches/DreadRandovania`; kaiHEN applies them by build ID however Dread starts. Dread's patch only changes `main`, and exlaunch finds the game's code at run time, so the module addresses BreRun's loader uses do not matter (unlike mods whose patches jump into their module at fixed distances).
 
 Not available on Switch 2 yet: the OdrMap/OdrTip extras (map icons, loading-screen tips), because their source is not public. Everything else, including the Archipelago connection and item sync, works.
 
