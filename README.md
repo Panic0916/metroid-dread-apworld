@@ -117,4 +117,6 @@ This fork only adds Switch 2 support. The work it builds on belongs to these peo
 - **[Rodpad](https://github.com/Rodpad/SW2Transfer)**: SW2Transfer, used to move files to and from the console while developing this.
 - **[Panic0916](https://github.com/Panic0916/lumi-switch2-fix)**: the Switch 2 port, testing on real hardware, and the Luminescent Switch 2 fix whose BreRun approach (adding a module and updating BreRun's ExeFS records) this follows.
 
+**Use of AI:** the Switch 2 changes in this fork (the kaiHEN port of the Remote Lua module, the kaiHEN output layout, the client and Hub fixes, the BreRun tool and this documentation) were written with Claude, Anthropic's AI assistant, working with Panic0916. Every change was tested on a real Switch 2 before release, but review it as you would any other contribution. The rest of the world is the original authors' work.
+
 Metroid Dread is © Nintendo and MercurySteam. This project is unofficial and not affiliated with Nintendo, MercurySteam, or the projects above.
